@@ -1,0 +1,19 @@
+[package]
+name = "unimount-fs-ntfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unimount-types.workspace = true
+unimount-block.workspace = true
+unimount-fs.workspace = true
+rust-fs-ntfs.workspace = true
+rust-fs-core.workspace = true
+
+[dev-dependencies]
+unimount-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "unimount-nfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unimount-types.workspace = true
+unimount-core.workspace = true
+nfsserve = "0.11"
+async-trait = "0.1"
+tokio = { version = "1", features = ["rt", "net", "signal", "time", "macros"] }
+
+[dev-dependencies]
+unimount-testkit.workspace = true
+unimount-block.workspace = true
+rust-fs-ntfs.workspace = true
+
+[lints]
+workspace = true

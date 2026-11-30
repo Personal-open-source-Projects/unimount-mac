@@ -1,0 +1,49 @@
+*.freebuff/
+unimount-development-blueprint.md
+
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+/coverage/
+lcov.info
+
+# Generated FFI / bindings (build output, never committed)
+/proto/ffi/
+/proto/uniffi/generated/
+/build/
+/artifacts/
+
+# Xcode / Swift
+*.xcuserstate
+xcuserdata/
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+.build/
+.swiftpm/
+*.dSYM/
+*.ipa
+*.dmg
+*.pkg
+*.xcarchive
+
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Local test output
+/tests/fixtures-local/
+*.log
+/tmp/
+.env
+.env.*
+!.env.example
+
+# macOS app build output
+/dist/
+*.swiftmodule
+/vendor/rust-fs-ext4/target/

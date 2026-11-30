@@ -1,0 +1,19 @@
+[package]
+name = "unimount-fs-ext"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unimount-types.workspace = true
+unimount-block.workspace = true
+unimount-fs.workspace = true
+# Vendored with UniMount fixes; see vendor/rust-fs-ext4/UNIMOUNT-CHANGES.md.
+rust-fs-ext4 = { path = "../../vendor/rust-fs-ext4", package = "rust-fs-ext4" }
+
+[dev-dependencies]
+unimount-testkit.workspace = true
+
+[lints]
+workspace = true

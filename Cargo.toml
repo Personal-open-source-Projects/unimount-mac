@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+# Vendored third-party engine: built as a dependency, linted and tested on its own.
+exclude = ["vendor/rust-fs-ext4"]
+members = [
+    "crates/unimount-types",
+    "crates/unimount-block",
+    "crates/unimount-fs",
+    "crates/unimount-fs-fat",
+    "crates/unimount-fs-ntfs",
+    "crates/unimount-fs-ext",
+    "crates/unimount-testkit",
+    "crates/unimount-core",
+    "crates/unimount-nfs",
+    "crates/unimount-cli",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.83"
+
+[workspace.dependencies]
+unimount-types = { path = "crates/unimount-types" }
+unimount-block = { path = "crates/unimount-block" }
+unimount-fs = { path = "crates/unimount-fs" }
+unimount-fs-fat = { path = "crates/unimount-fs-fat" }
+unimount-fs-ntfs = { path = "crates/unimount-fs-ntfs" }
+unimount-fs-ext = { path = "crates/unimount-fs-ext" }
+unimount-testkit = { path = "crates/unimount-testkit" }
+unimount-core = { path = "crates/unimount-core" }
+unimount-nfs = { path = "crates/unimount-nfs" }
+rust-fs-ntfs = { version = "0.10.2", package = "rust-fs-ntfs" }
+rust-fs-core = { version = "0.3.11", package = "rust-fs-core" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

@@ -1,0 +1,20 @@
+[package]
+name = "unimount-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unimount-types.workspace = true
+unimount-block.workspace = true
+unimount-fs.workspace = true
+unimount-fs-fat.workspace = true
+unimount-fs-ntfs.workspace = true
+unimount-fs-ext.workspace = true
+
+[dev-dependencies]
+unimount-testkit.workspace = true
+
+[lints]
+workspace = true
