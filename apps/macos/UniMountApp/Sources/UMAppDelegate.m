@@ -3,10 +3,15 @@
 #import "UMDiskStore.h"
 #import "UMVolume.h"
 
-@interface UMAppDelegate ()
+@interface UMAppDelegate () <NSToolbarDelegate>
 @property (nonatomic, strong) NSWindow *window;
+@property (nonatomic, strong) NSBox *card;
+@property (nonatomic, strong) NSScrollView *scroll;
 @property (nonatomic, strong) NSTableView *table;
+@property (nonatomic, strong) NSView *emptyState;
+@property (nonatomic, strong) NSTextField *subtitleLabel;
 @property (nonatomic, strong) NSTextField *statusLabel;
+@property (nonatomic, strong) NSTextField *versionLabel;
 @property (nonatomic, strong) NSTextField *backendLabel;
 @property (nonatomic, strong) NSButton *mountButton;
 @property (nonatomic, strong) NSButton *unmountButton;
@@ -24,6 +29,228 @@
 /// Key kept from when only NTFS was offered, so existing users keep their choice.
 static NSString *const UMAutoMountNTFSKey = @"AutoMountNTFSReadWrite";
 static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/Write";
+static NSToolbarItemIdentifier const UMRefreshToolbarItem = @"UMRefreshToolbarItem";
+static NSString *const UMMountPlaceholder = @"Mount";
+
+/// SF Symbol at a point size; nil when this macOS has no such symbol.
+static NSImage *UMSymbol(NSString *name, CGFloat size) {
+    NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+    if (!image) {
+        return nil;
+    }
+    NSImageSymbolConfiguration *configuration =
+        [NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightMedium];
+    return [image imageWithSymbolConfiguration:configuration] ?: image;
+}
+
+#pragma mark - Badge
+
+/// Small rounded status capsule ("Read/write", "Not mounted").
+@interface UMBadgeView : NSBox
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic, strong) NSColor *tint;
+@property (nonatomic, assign, getter=isEmphasized) BOOL emphasized;
+- (void)applyStyle;
+@end
+
+@interface UMBadgeView ()
+@property (nonatomic, strong) NSTextField *label;
+@end
+
+@implementation UMBadgeView
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.boxType = NSBoxCustom;
+        self.borderWidth = 0;
+        self.cornerRadius = 9;
+        self.titlePosition = NSNoTitle;
+        self.contentViewMargins = NSZeroSize;
+        _label = [NSTextField labelWithString:@""];
+        _label.font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightSemibold];
+        _label.alignment = NSTextAlignmentCenter;
+        _label.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_label];
+        [NSLayoutConstraint activateConstraints:@[
+            [_label.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
+            [_label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            [_label.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        ]];
+        [self applyStyle];
+    }
+    return self;
+}
+
+- (void)applyStyle {
+    self.label.stringValue = self.text ?: @"";
+    NSColor *tint = self.tint ?: [NSColor secondaryLabelColor];
+    if (self.isEmphasized) {
+        self.fillColor = [[NSColor whiteColor] colorWithAlphaComponent:0.24];
+        self.label.textColor = [NSColor whiteColor];
+    } else {
+        self.fillColor = [tint colorWithAlphaComponent:0.16];
+        self.label.textColor = tint;
+    }
+}
+
+@end
+
+#pragma mark - Card
+
+/// Rounded, bordered container that follows the system light/dark appearance.
+@interface UMCardView : NSBox
+@end
+
+@implementation UMCardView
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.boxType = NSBoxCustom;
+        self.titlePosition = NSNoTitle;
+        self.cornerRadius = 10;
+        self.borderWidth = 1;
+        self.borderColor = [[NSColor separatorColor] colorWithAlphaComponent:0.35];
+        self.fillColor = [NSColor controlBackgroundColor];
+        self.contentViewMargins = NSZeroSize;
+    }
+    return self;
+}
+
+@end
+
+#pragma mark - Empty state
+
+@interface UMEmptyStateView : NSView
+@end
+
+@implementation UMEmptyStateView
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        NSImageView *icon = [[NSImageView alloc] initWithFrame:NSZeroRect];
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+        icon.imageScaling = NSImageScaleProportionallyUpOrDown;
+        icon.contentTintColor = [NSColor tertiaryLabelColor];
+        NSImageSymbolConfiguration *configuration =
+            [NSImageSymbolConfiguration configurationWithPointSize:40 weight:NSFontWeightLight];
+        icon.image = [[NSImage imageWithSystemSymbolName:@"externaldrive"
+                                 accessibilityDescription:nil]
+                      imageWithSymbolConfiguration:configuration];
+
+        NSTextField *title = [NSTextField labelWithString:@"No external drives"];
+        title.font = [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold];
+        title.textColor = [NSColor secondaryLabelColor];
+        title.alignment = NSTextAlignmentCenter;
+
+        NSTextField *hint = [NSTextField wrappingLabelWithString:
+            @"Connect a USB, SD card or Thunderbolt drive. NTFS and Linux drives can be "
+            @"mounted read/write."];
+        hint.font = [NSFont systemFontOfSize:12];
+        hint.textColor = [NSColor tertiaryLabelColor];
+        hint.alignment = NSTextAlignmentCenter;
+        hint.translatesAutoresizingMaskIntoConstraints = NO;
+
+        NSStackView *stack = [NSStackView stackViewWithViews:@[icon, title, hint]];
+        stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+        stack.alignment = NSLayoutAttributeCenterX;
+        stack.spacing = 8;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:stack];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.widthAnchor constraintEqualToConstant:44],
+            [icon.heightAnchor constraintEqualToConstant:44],
+            [hint.widthAnchor constraintEqualToConstant:300],
+            [stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:16],
+            [stack.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-16],
+        ]];
+    }
+    return self;
+}
+
+@end
+
+#pragma mark - Volume row
+
+/// One row: filesystem symbol, volume name, "kind · size · path" and a status badge.
+@interface UMVolumeCellView : NSTableCellView
+@property (nonatomic, strong) NSTextField *detailField;
+@property (nonatomic, strong) UMBadgeView *badge;
+@property (nonatomic, strong) NSColor *iconTint;
+@end
+
+@implementation UMVolumeCellView
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        NSImageView *icon = [[NSImageView alloc] initWithFrame:NSZeroRect];
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+        icon.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [self addSubview:icon];
+        self.imageView = icon;
+
+        NSTextField *title = [NSTextField labelWithString:@""];
+        title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+        title.lineBreakMode = NSLineBreakByTruncatingTail;
+        title.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:title];
+        self.textField = title;
+
+        _detailField = [NSTextField labelWithString:@""];
+        _detailField.font = [NSFont systemFontOfSize:11];
+        _detailField.textColor = [NSColor secondaryLabelColor];
+        _detailField.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        _detailField.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_detailField];
+
+        _badge = [[UMBadgeView alloc] initWithFrame:NSZeroRect];
+        _badge.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_badge];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:14],
+            [icon.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [icon.widthAnchor constraintEqualToConstant:24],
+            [icon.heightAnchor constraintEqualToConstant:24],
+            [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:12],
+            [title.topAnchor constraintEqualToAnchor:self.topAnchor constant:9],
+            [title.trailingAnchor constraintLessThanOrEqualToAnchor:_badge.leadingAnchor constant:-10],
+            [title.widthAnchor constraintGreaterThanOrEqualToConstant:100],
+            [_detailField.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+            [_detailField.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:1],
+            [_detailField.trailingAnchor constraintLessThanOrEqualToAnchor:_badge.leadingAnchor constant:-10],
+            [_badge.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-14],
+            [_badge.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_badge.heightAnchor constraintEqualToConstant:20],
+        ]];
+    }
+    return self;
+}
+
+/// AppKit flips the row colours to white on a selected row; keep the extra views in step.
+- (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
+    [super setBackgroundStyle:backgroundStyle];
+    BOOL emphasized = backgroundStyle == NSBackgroundStyleEmphasized;
+    self.textField.textColor = emphasized ? [NSColor whiteColor] : [NSColor labelColor];
+    self.detailField.textColor = emphasized
+        ? [[NSColor whiteColor] colorWithAlphaComponent:0.8]
+        : [NSColor secondaryLabelColor];
+    self.imageView.contentTintColor = emphasized
+        ? [NSColor whiteColor]
+        : (self.iconTint ?: [NSColor secondaryLabelColor]);
+    self.badge.emphasized = emphasized;
+    [self.badge applyStyle];
+}
+
+@end
+
+#pragma mark - App delegate
 
 @implementation UMAppDelegate
 
@@ -63,11 +290,15 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
     [self.refreshTimer invalidate];
 }
 
+#pragma mark - Menu
+
 - (void)buildMenu {
     NSMenu *mainMenu = [[NSMenu alloc] init];
-    NSMenuItem *appItem = [[NSMenuItem alloc] init];
-    [mainMenu addItem:appItem];
-    NSMenu *appMenu = [[NSMenu alloc] init];
+
+    NSMenuItem *appItem = [[NSMenuItem alloc] initWithTitle:@"UniMount"
+                                                     action:nil
+                                              keyEquivalent:@""];
+    NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"UniMount"];
     [appMenu addItemWithTitle:@"About UniMount"
                        action:@selector(orderFrontStandardAboutPanel:)
                 keyEquivalent:@""];
@@ -82,6 +313,33 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
                        action:@selector(terminate:)
                 keyEquivalent:@"q"];
     appItem.submenu = appMenu;
+    [mainMenu addItem:appItem];
+
+    NSMenuItem *viewItem = [[NSMenuItem alloc] initWithTitle:@"View"
+                                                      action:nil
+                                               keyEquivalent:@""];
+    NSMenu *viewMenu = [[NSMenu alloc] initWithTitle:@"View"];
+    NSMenuItem *refresh = [viewMenu addItemWithTitle:@"Refresh"
+                                              action:@selector(refresh:)
+                                       keyEquivalent:@"r"];
+    refresh.target = self;
+    viewItem.submenu = viewMenu;
+    [mainMenu addItem:viewItem];
+
+    NSMenuItem *windowItem = [[NSMenuItem alloc] initWithTitle:@"Window"
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    NSMenu *windowMenu = [[NSMenu alloc] initWithTitle:@"Window"];
+    [windowMenu addItemWithTitle:@"Minimize"
+                          action:@selector(performMiniaturize:)
+                   keyEquivalent:@"m"];
+    [windowMenu addItemWithTitle:@"Close"
+                          action:@selector(performClose:)
+                   keyEquivalent:@"w"];
+    windowItem.submenu = windowMenu;
+    [mainMenu addItem:windowItem];
+    NSApp.windowsMenu = windowMenu;
+
     NSApp.mainMenu = mainMenu;
 }
 
@@ -153,22 +411,30 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
     return !volume.mounted || (volume.providerReadWrite && !volume.providerMounted);
 }
 
-- (NSTextField *)labelWithFrame:(NSRect)frame
-                           text:(NSString *)text
-                           size:(CGFloat)size
-                         weight:(NSFontWeight)weight {
-    NSTextField *label = [[NSTextField alloc] initWithFrame:frame];
-    label.stringValue = text;
-    label.bezeled = NO;
-    label.editable = NO;
-    label.selectable = NO;
-    label.drawsBackground = NO;
+#pragma mark - Window
+
+- (NSTextField *)labelWithText:(NSString *)text
+                          size:(CGFloat)size
+                        weight:(NSFontWeight)weight
+                         color:(NSColor *)color {
+    NSTextField *label = [NSTextField labelWithString:text];
     label.font = [NSFont systemFontOfSize:size weight:weight];
+    label.textColor = color;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
     return label;
 }
 
+- (void)buildToolbar {
+    NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:@"UniMountToolbar"];
+    toolbar.delegate = self;
+    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+    toolbar.allowsUserCustomization = NO;
+    self.window.toolbarStyle = NSWindowToolbarStyleUnified;
+    self.window.toolbar = toolbar;
+}
+
 - (void)buildWindow {
-    NSRect frame = NSMakeRect(0, 0, 780, 480);
+    NSRect frame = NSMakeRect(0, 0, 760, 560);
     self.window = [[NSWindow alloc] initWithContentRect:frame
                                              styleMask:(NSWindowStyleMaskTitled |
                                                         NSWindowStyleMaskClosable |
@@ -178,93 +444,170 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
                                                  defer:NO];
     self.window.title = @"UniMount";
     self.window.releasedWhenClosed = NO; // reopened from the Dock or menu bar
-    self.window.minSize = NSMakeSize(680, 380);
+    self.window.minSize = NSMakeSize(640, 460);
+    self.window.tabbingMode = NSWindowTabbingModeDisallowed;
+    self.window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     [self.window center];
+    [self buildToolbar];
 
     NSView *content = self.window.contentView;
-    CGFloat width = NSWidth(content.bounds);
+    CGFloat padding = 24;
 
-    NSTextField *title = [self labelWithFrame:NSMakeRect(20, 420, 400, 30)
-                                         text:@"External Drives"
-                                         size:22
-                                       weight:NSFontWeightSemibold];
-    title.autoresizingMask = NSViewMinYMargin;
+    NSTextField *title = [self labelWithText:@"External Drives"
+                                        size:24
+                                      weight:NSFontWeightBold
+                                       color:[NSColor labelColor]];
     [content addSubview:title];
 
-    NSTextField *subtitle = [self labelWithFrame:NSMakeRect(20, 396, 560, 20)
-                                            text:@"Choose a mount mode, then mount. UniMount asks before changing a volume."
-                                            size:12
-                                          weight:NSFontWeightRegular];
-    subtitle.textColor = [NSColor secondaryLabelColor];
-    subtitle.autoresizingMask = NSViewMinYMargin;
-    [content addSubview:subtitle];
-
-    self.backendLabel = [self labelWithFrame:NSMakeRect(width - 360, 420, 340, 20)
-                                        text:@"Backend: checking…"
+    self.subtitleLabel = [self labelWithText:@"Scanning…"
                                         size:12
-                                      weight:NSFontWeightMedium];
+                                      weight:NSFontWeightRegular
+                                       color:[NSColor secondaryLabelColor]];
+    [content addSubview:self.subtitleLabel];
+
+    self.backendLabel = [self labelWithText:@"Checking backend…"
+                                       size:11
+                                     weight:NSFontWeightMedium
+                                      color:[NSColor secondaryLabelColor]];
     self.backendLabel.alignment = NSTextAlignmentRight;
-    self.backendLabel.autoresizingMask = NSViewMinXMargin | NSViewMinYMargin;
     [content addSubview:self.backendLabel];
 
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 86, width - 40, 296)];
-    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    scroll.hasVerticalScroller = YES;
-    scroll.borderType = NSBezelBorder;
+    self.card = [[UMCardView alloc] initWithFrame:NSZeroRect];
+    self.card.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:self.card];
 
-    self.table = [[NSTableView alloc] initWithFrame:scroll.bounds];
+    self.scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    self.scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    self.scroll.hasVerticalScroller = YES;
+    self.scroll.autohidesScrollers = YES;
+    self.scroll.borderType = NSNoBorder;
+    self.scroll.drawsBackground = NO;
+    [self.card addSubview:self.scroll];
+
+    self.table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 720, 300)];
+    self.table.style = NSTableViewStyleInset;
+    self.table.backgroundColor = [NSColor clearColor];
+    self.table.rowHeight = 56;
+    self.table.intercellSpacing = NSMakeSize(0, 2);
+    self.table.headerView = nil;
+    self.table.allowsEmptySelection = YES;
+    self.table.usesAlternatingRowBackgroundColors = NO;
+    self.table.selectionHighlightStyle = NSTableViewSelectionHighlightStyleRegular;
+    self.table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
+    self.table.autoresizingMask = NSViewWidthSizable;
     self.table.dataSource = self;
     self.table.delegate = self;
-    self.table.usesAlternatingRowBackgroundColors = YES;
-    self.table.rowHeight = 26;
-    self.table.allowsEmptySelection = YES;
-    self.table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
+    self.table.target = self;
+    self.table.doubleAction = @selector(mountOrOpenSelected:);
+    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"volume"];
+    column.resizingMask = NSTableColumnAutoresizingMask;
+    [self.table addTableColumn:column];
+    self.scroll.documentView = self.table;
 
-    NSArray<NSArray *> *columns = @[
-        @[@"name", @"Volume", @260.0],
-        @[@"kind", @"Filesystem", @130.0],
-        @[@"size", @"Size", @100.0],
-        @[@"status", @"Status", @220.0],
-    ];
-    for (NSArray *spec in columns) {
-        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:spec[0]];
-        column.title = spec[1];
-        column.width = [spec[2] doubleValue];
-        column.minWidth = 80;
-        [self.table addTableColumn:column];
-    }
-    scroll.documentView = self.table;
-    [content addSubview:scroll];
+    self.emptyState = [[UMEmptyStateView alloc] initWithFrame:NSZeroRect];
+    self.emptyState.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.card addSubview:self.emptyState];
 
-    self.mountButton = [self buttonWithTitle:@"Mount" action:@selector(mount:) x:20];
-    self.unmountButton = [self buttonWithTitle:@"Unmount" action:@selector(unmount:) x:112];
-    self.ejectButton = [self buttonWithTitle:@"Eject" action:@selector(eject:) x:204];
-    self.openFinderButton = [self buttonWithTitle:@"Open in Finder" action:@selector(openInFinder:) x:296];
-    self.openFinderButton.frame = NSMakeRect(296, 26, 120, 32);
+    self.mountButton = [self footerButtonWithTitle:UMMountPlaceholder action:@selector(mount:)];
+    self.mountButton.keyEquivalent = @"\r";
+    self.unmountButton = [self footerButtonWithTitle:@"Unmount" action:@selector(unmount:)];
+    self.ejectButton = [self footerButtonWithTitle:@"Eject" action:@selector(eject:)];
+    self.openFinderButton = [self footerButtonWithTitle:@"Open in Finder" action:@selector(openInFinder:)];
+    self.openFinderButton.image = UMSymbol(@"folder", 13);
+    self.openFinderButton.imagePosition = NSImageLeading;
 
-    NSButton *refresh = [self buttonWithTitle:@"Refresh" action:@selector(refresh:) x:0];
-    refresh.frame = NSMakeRect(width - 120, 26, 100, 32);
-    refresh.autoresizingMask = NSViewMinXMargin;
-
-    self.statusLabel = [self labelWithFrame:NSMakeRect(20, 8, width - 160, 16)
-                                       text:@"Scanning…"
-                                       size:11
-                                     weight:NSFontWeightRegular];
-    self.statusLabel.textColor = [NSColor secondaryLabelColor];
-    self.statusLabel.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
+    self.statusLabel = [self labelWithText:@""
+                                      size:11
+                                    weight:NSFontWeightRegular
+                                     color:[NSColor secondaryLabelColor]];
+    self.statusLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [content addSubview:self.statusLabel];
+
+    self.versionLabel = [self labelWithText:[self versionText]
+                                       size:10.5
+                                     weight:NSFontWeightRegular
+                                      color:[NSColor tertiaryLabelColor]];
+    self.versionLabel.alignment = NSTextAlignmentRight;
+    self.versionLabel.toolTip = [self versionToolTip];
+    [content addSubview:self.versionLabel];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [title.topAnchor constraintEqualToAnchor:content.topAnchor constant:20],
+        [title.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:padding],
+        [self.backendLabel.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
+        [self.backendLabel.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-padding],
+        [self.backendLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:title.trailingAnchor constant:12],
+
+        [self.subtitleLabel.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:3],
+        [self.subtitleLabel.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+        [self.subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor
+                                                                    constant:-padding],
+
+        [self.card.topAnchor constraintEqualToAnchor:self.subtitleLabel.bottomAnchor constant:18],
+        [self.card.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20],
+        [self.card.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20],
+        [self.card.bottomAnchor constraintEqualToAnchor:self.mountButton.topAnchor constant:-16],
+
+        [self.scroll.topAnchor constraintEqualToAnchor:self.card.topAnchor],
+        [self.scroll.leadingAnchor constraintEqualToAnchor:self.card.leadingAnchor],
+        [self.scroll.trailingAnchor constraintEqualToAnchor:self.card.trailingAnchor],
+        [self.scroll.bottomAnchor constraintEqualToAnchor:self.card.bottomAnchor],
+
+        [self.emptyState.centerXAnchor constraintEqualToAnchor:self.card.centerXAnchor],
+        [self.emptyState.centerYAnchor constraintEqualToAnchor:self.card.centerYAnchor],
+        [self.emptyState.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.card.leadingAnchor constant:20],
+        [self.emptyState.trailingAnchor constraintLessThanOrEqualToAnchor:self.card.trailingAnchor constant:-20],
+
+        [self.mountButton.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20],
+        [self.unmountButton.leadingAnchor constraintEqualToAnchor:self.mountButton.trailingAnchor constant:8],
+        [self.unmountButton.centerYAnchor constraintEqualToAnchor:self.mountButton.centerYAnchor],
+        [self.ejectButton.leadingAnchor constraintEqualToAnchor:self.unmountButton.trailingAnchor constant:8],
+        [self.ejectButton.centerYAnchor constraintEqualToAnchor:self.mountButton.centerYAnchor],
+        [self.openFinderButton.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20],
+        [self.openFinderButton.centerYAnchor constraintEqualToAnchor:self.mountButton.centerYAnchor],
+        [self.openFinderButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.ejectButton.trailingAnchor
+                                                                          constant:12],
+
+        [self.statusLabel.topAnchor constraintEqualToAnchor:self.mountButton.bottomAnchor constant:10],
+        [self.statusLabel.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:padding],
+        [self.statusLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.versionLabel.leadingAnchor
+                                                                   constant:-12],
+        [self.statusLabel.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-10],
+
+        [self.versionLabel.centerYAnchor constraintEqualToAnchor:self.statusLabel.centerYAnchor],
+        [self.versionLabel.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-padding],
+    ]];
 
     [self.window makeKeyAndOrderFront:nil];
     [self updateButtons];
 }
 
-- (NSButton *)buttonWithTitle:(NSString *)title action:(SEL)action x:(CGFloat)x {
+- (NSButton *)footerButtonWithTitle:(NSString *)title action:(SEL)action {
     NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
-    button.frame = NSMakeRect(x, 26, 90, 32);
     button.bezelStyle = NSBezelStyleRounded;
+    button.controlSize = NSControlSizeRegular;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
     [self.window.contentView addSubview:button];
     return button;
 }
+
+#pragma mark - Version
+
+- (NSString *)appVersion {
+    NSString *shortVersion = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
+    return shortVersion.length > 0 ? shortVersion : @"0.3.0";
+}
+
+- (NSString *)versionText {
+    return [NSString stringWithFormat:@"UniMount %@", [self appVersion]];
+}
+
+- (NSString *)versionToolTip {
+    NSString *build = NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"] ?: @"—";
+    return [NSString stringWithFormat:@"Version %@ (build %@)", [self appVersion], build];
+}
+
+#pragma mark - Refresh
 
 - (void)refresh:(id)sender {
     NSString *selected = [self selectedVolume].bsdName;
@@ -282,13 +625,12 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
         }
     }
 
-    UMBackendStatus *backend = [UMBackendLocator locateWithBundle:NSBundle.mainBundle
-                                                      environment:NSProcessInfo.processInfo.environment
-                                                      fileManager:[NSFileManager defaultManager]];
+    UMBackendStatus *backend = [self locateBackend];
     self.backendLabel.stringValue = backend.available
-        ? [NSString stringWithFormat:@"● Backend ready — %@", backend.path.lastPathComponent]
-        : @"○ Backend unavailable";
+        ? [NSString stringWithFormat:@"● Backend ready · %@", backend.path.lastPathComponent]
+        : @"● Backend unavailable";
     self.backendLabel.textColor = backend.available ? [NSColor systemGreenColor] : [NSColor systemOrangeColor];
+    self.backendLabel.toolTip = backend.path ?: backend.detail;
 
     NSUInteger mounted = 0;
     for (UMVolume *volume in self.volumes) {
@@ -296,10 +638,17 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
             mounted++;
         }
     }
-    self.statusLabel.stringValue = [NSString stringWithFormat:@"%lu external volume%@ · %lu mounted",
-                                    (unsigned long)self.volumes.count,
-                                    self.volumes.count == 1 ? @"" : @"s",
-                                    (unsigned long)mounted];
+    if (self.volumes.count == 0) {
+        self.subtitleLabel.stringValue = @"Nothing connected right now";
+        self.statusLabel.stringValue = @"";
+    } else {
+        self.subtitleLabel.stringValue = [NSString stringWithFormat:@"%lu external volume%@ · %lu mounted",
+                                          (unsigned long)self.volumes.count,
+                                          self.volumes.count == 1 ? @"" : @"s",
+                                          (unsigned long)mounted];
+    }
+    self.scroll.hidden = self.volumes.count == 0;
+    self.emptyState.hidden = self.volumes.count > 0;
     [self updateButtons];
     [self autoMountNTFS];
 }
@@ -331,10 +680,14 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
     [self mountReadWrite:candidate];
 }
 
+- (UMBackendStatus *)locateBackend {
+    return [UMBackendLocator locateWithBundle:NSBundle.mainBundle
+                                  environment:NSProcessInfo.processInfo.environment
+                                  fileManager:[NSFileManager defaultManager]];
+}
+
 - (NSString *)backendPath {
-    UMBackendStatus *backend = [UMBackendLocator locateWithBundle:NSBundle.mainBundle
-                                                      environment:NSProcessInfo.processInfo.environment
-                                                      fileManager:[NSFileManager defaultManager]];
+    UMBackendStatus *backend = [self locateBackend];
     return backend.available ? backend.path : nil;
 }
 
@@ -422,6 +775,8 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
     }
 }
 
+#pragma mark - Selection and actions
+
 - (UMVolume *)selectedVolume {
     NSInteger row = self.table.selectedRow;
     if (row < 0 || row >= (NSInteger)self.volumes.count) {
@@ -432,7 +787,10 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
 
 - (void)updateButtons {
     UMVolume *volume = [self selectedVolume];
+    self.mountButton.title = (volume && volume.providerReadWrite) ? @"Mount Read/Write" : UMMountPlaceholder;
     self.mountButton.enabled = volume != nil && [self canMount:volume];
+    // The primary action is the window's default button, so it gets the accent fill.
+    self.window.defaultButtonCell = self.mountButton.enabled ? self.mountButton.cell : nil;
     self.unmountButton.enabled = volume != nil && volume.mounted;
     self.ejectButton.enabled = volume != nil;
     self.openFinderButton.enabled = volume != nil && volume.mounted;
@@ -450,6 +808,19 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
     if (volume && volume.mounted && volume.mountPath.length > 0) {
         NSURL *url = [NSURL fileURLWithPath:volume.mountPath];
         [[NSWorkspace sharedWorkspace] openURL:url];
+    }
+}
+
+/// Double-clicking a row: open it when mounted, otherwise ask to mount it.
+- (void)mountOrOpenSelected:(id)sender {
+    UMVolume *volume = [self selectedVolume];
+    if (!volume) {
+        return;
+    }
+    if (volume.mounted) {
+        [self openInFinder:nil];
+    } else {
+        [self mount:nil];
     }
 }
 
@@ -535,6 +906,44 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
     }
 }
 
+#pragma mark - Row content
+
+- (NSString *)badgeTextForVolume:(UMVolume *)volume {
+    if (!volume.mounted) {
+        return @"Not mounted";
+    }
+    if (volume.providerMounted) {
+        return volume.readOnly ? @"UniMount · read-only" : @"UniMount · read/write";
+    }
+    return volume.readOnly ? @"Read-only" : @"Read/write";
+}
+
+- (NSColor *)badgeTintForVolume:(UMVolume *)volume {
+    if (!volume.mounted) {
+        return [NSColor secondaryLabelColor];
+    }
+    return volume.readOnly ? [NSColor systemOrangeColor] : [NSColor systemGreenColor];
+}
+
+- (NSString *)detailForVolume:(UMVolume *)volume {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    if (volume.displayKind.length > 0) {
+        [parts addObject:volume.displayKind];
+    }
+    if (volume.displaySize.length > 0) {
+        [parts addObject:volume.displaySize];
+    }
+    if (volume.mountPath.length > 0) {
+        [parts addObject:volume.mountPath];
+    }
+    return [parts componentsJoinedByString:@" · "];
+}
+
+- (NSImage *)symbolForVolume:(UMVolume *)volume {
+    NSString *name = volume.mounted ? @"externaldrive.fill" : @"externaldrive";
+    return UMSymbol(name, 17);
+}
+
 #pragma mark - Table
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
@@ -544,42 +953,60 @@ static NSString *const UMAutoMountTitle = @"Auto-mount NTFS & Linux Drives Read/
 - (NSView *)tableView:(NSTableView *)tableView
    viewForTableColumn:(NSTableColumn *)tableColumn
                   row:(NSInteger)row {
-    NSString *identifier = tableColumn.identifier;
-    NSTableCellView *cell = [tableView makeViewWithIdentifier:identifier owner:self];
+    (void)tableColumn;
+    UMVolumeCellView *cell = [tableView makeViewWithIdentifier:@"volume" owner:self];
     if (!cell) {
-        cell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, tableColumn.width, 26)];
-        cell.identifier = identifier;
-        NSTextField *field = [[NSTextField alloc] initWithFrame:NSInsetRect(cell.bounds, 6, 3)];
-        field.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        field.bezeled = NO;
-        field.editable = NO;
-        field.selectable = NO;
-        field.drawsBackground = NO;
-        field.font = [NSFont systemFontOfSize:12];
-        field.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        [cell addSubview:field];
-        cell.textField = field;
+        cell = [[UMVolumeCellView alloc] initWithFrame:NSMakeRect(0, 0, tableView.bounds.size.width, 56)];
+        cell.identifier = @"volume";
     }
 
     UMVolume *volume = self.volumes[row];
-    NSString *text = @"";
-    if ([identifier isEqualToString:@"name"]) {
-        text = volume.name;
-    } else if ([identifier isEqualToString:@"kind"]) {
-        text = volume.displayKind;
-    } else if ([identifier isEqualToString:@"size"]) {
-        text = volume.displaySize;
-    } else {
-        text = volume.mounted ? [NSString stringWithFormat:@"%@ at %@", volume.statusText, volume.mountPath]
-                              : volume.statusText;
-    }
-    cell.textField.stringValue = text;
-    cell.textField.toolTip = volume.mounted ? volume.mountPath : volume.bsdName;
+    cell.textField.stringValue = volume.name;
+    cell.detailField.stringValue = [self detailForVolume:volume];
+    cell.imageView.image = [self symbolForVolume:volume];
+    cell.iconTint = volume.mounted ? [NSColor controlAccentColor] : [NSColor tertiaryLabelColor];
+    cell.imageView.contentTintColor = cell.iconTint;
+    cell.badge.text = [self badgeTextForVolume:volume];
+    cell.badge.tint = [self badgeTintForVolume:volume];
+    [cell.badge applyStyle];
+    cell.textField.toolTip = volume.name;
+    cell.detailField.toolTip = volume.mounted ? volume.mountPath : volume.bsdName;
+    [cell setBackgroundStyle:cell.backgroundStyle];
     return cell;
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
+    (void)notification;
     [self updateButtons];
+}
+
+#pragma mark - Toolbar
+
+- (NSToolbarItem *)toolbar:(NSToolbar *)toolbar
+     itemForItemIdentifier:(NSToolbarItemIdentifier)itemIdentifier
+ willBeInsertedIntoToolbar:(BOOL)flag {
+    (void)toolbar;
+    (void)flag;
+    if (![itemIdentifier isEqualToString:UMRefreshToolbarItem]) {
+        return nil;
+    }
+    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier];
+    item.label = @"Refresh";
+    item.paletteLabel = @"Refresh";
+    item.toolTip = @"Re-scan external drives";
+    item.image = UMSymbol(@"arrow.clockwise", 15);
+    item.target = self;
+    item.action = @selector(refresh:);
+    return item;
+}
+
+- (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
+    (void)toolbar;
+    return @[NSToolbarFlexibleSpaceItemIdentifier, UMRefreshToolbarItem];
+}
+
+- (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
+    return [self toolbarDefaultItemIdentifiers:toolbar];
 }
 
 @end

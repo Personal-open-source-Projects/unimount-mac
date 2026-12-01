@@ -9,7 +9,7 @@ Release recipes. v1 ships macOS only.
 
 Today a universal2 DMG is produced directly by `tools/scripts/build-macos-app.sh`: it builds the
 app and the embedded `unimount` backend, ad-hoc signs the bundle, verifies it and writes
-`dist/UniMount-0.2.0-<arch>.dmg`. That is the only packaging path implemented.
+`dist/UniMount-0.3.0-<arch>.dmg`. That is the only packaging path implemented.
 
 Rules:
 

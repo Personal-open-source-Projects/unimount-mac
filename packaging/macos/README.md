@@ -11,7 +11,7 @@ tools/scripts/build-macos-app.sh x86_64
 
 It compiles the app with `clang`, builds the release `unimount` backend for each installed Rust
 target, `lipo`s the slices, ad-hoc signs the bundle, verifies it with `codesign --verify`, then
-creates `dist/UniMount-0.2.0-<arch>.dmg` with an `/Applications` symlink.
+creates `dist/UniMount-0.3.0-<arch>.dmg` with an `/Applications` symlink.
 
 DMGs from this script are **ad-hoc signed and not notarised**. On first launch, right-click the app
 and choose **Open**, or clear the quarantine flag:
@@ -26,7 +26,7 @@ xattr -dr com.apple.quarantine /Applications/UniMount.app
 - A no-rebuild packaging step that consumes a finished `.app` (`make-dmg.sh` does not exist).
 - PKG installers, uninstall scripts and launchd/extension registration.
 - SBOM generation and published checksums.
-- Version read from `CFBundleShortVersionString`; the current script hard-codes `0.2.0`.
+- Version read from `CFBundleShortVersionString`; the current script hard-codes `0.3.0`.
 
 These are planned, along with `macos/dmg/` (layout, background, licence text), `macos/pkg/`
 (`distribution.xml`), `macos/scripts/` (pre/postinstall) and `macos/uninstall/`. The intended

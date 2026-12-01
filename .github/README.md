@@ -52,8 +52,10 @@ Also working:
   rename and truncate where the driver supports them (NTFS and ext do, FAT does not yet).
 - `unimount serve` publishes a mounted volume through an NFS loopback server, so it appears in
   Finder. Without `--mountpoint` this needs root because it creates `/Volumes/<label>`.
-- A native AppKit window listing external volumes with mount, unmount and eject via
-  DiskArbitration, plus headless `--list`, `--mount`, `--unmount`, `--eject` flags.
+- A native AppKit window with a unified toolbar and an inset volume list: drive symbol, name,
+  `filesystem · size · mount path`, a tinted mount-state badge, an empty state, and light/dark
+  appearance support. Mount, unmount and eject go through DiskArbitration; the footer shows the
+  version. Headless `--list`, `--mount`, `--unmount`, `--eject` flags expose the same store.
 - Read-only by default: writes only happen for commands that ask for them, and formatting requires
   `--yes` plus `--force` on a volume that already has a filesystem.
 

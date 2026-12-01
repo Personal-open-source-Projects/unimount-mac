@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-block"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "unimount-types",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "unimount-core",
  "unimount-nfs",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "unimount-block",
  "unimount-fs",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-fs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "unimount-block",
  "unimount-types",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-fs-ext"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rust-fs-ext4",
  "unimount-block",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-fs-fat"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "unimount-block",
  "unimount-fs",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-fs-ntfs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rust-fs-core",
  "rust-fs-ntfs",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-nfs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "nfsserve",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-testkit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "unimount-block",
  "unimount-types",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "unimount-types"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "wasi"

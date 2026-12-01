@@ -17,7 +17,7 @@ case "$ARCH" in
   *) echo "usage: $0 [arm64|x86_64|universal]" >&2; exit 2 ;;
 esac
 
-VERSION="0.2.0"
+VERSION="0.3.0"
 APP="dist/UniMount.app"
 DMG="dist/UniMount-${VERSION}-${ARCH}.dmg"
 SOURCES=(apps/macos/UniMountApp/Sources/*.m)

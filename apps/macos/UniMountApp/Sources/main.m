@@ -53,7 +53,7 @@ int main(int argc, const char *argv[]) {
                 return UMPrintVolumes();
             }
             if (strcmp(argv[i], "--version") == 0) {
-                printf("UniMount 0.2.0\n");
+                printf("UniMount 0.3.0\n");
                 return 0;
             }
             BOOL isAction = strcmp(argv[i], "--mount") == 0 ||

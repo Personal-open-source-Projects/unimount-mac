@@ -65,7 +65,7 @@ No root access, developer certificate or notarisation account is needed to build
 
 ### From a DMG
 
-1. Build the DMG (or download a release asset): `dist/UniMount-0.2.0-universal.dmg`.
+1. Build the DMG (or download a release asset): `dist/UniMount-0.3.0-universal.dmg`.
 2. Open the DMG and drag **UniMount** into **Applications**.
 3. On first launch, right-click the app and choose **Open** — the DMGs are ad-hoc signed, not
    notarised. Alternatively clear the quarantine flag:
@@ -102,7 +102,7 @@ Artifacts:
 | Path | Contents |
 | --- | --- |
 | `dist/UniMount.app` | App bundle with the `unimount` backend in `Contents/Resources` |
-| `dist/UniMount-0.2.0-<arch>.dmg` | Compressed HFS+ DMG with the app and an `/Applications` symlink |
+| `dist/UniMount-0.3.0-<arch>.dmg` | Compressed HFS+ DMG with the app and an `/Applications` symlink |
 
 The script clang-compiles the Objective‑C sources (deployment target macOS 12.0), builds the release
 CLI for each installed Rust target and `lipo`s the slices into the bundle, ad-hoc signs the app, then
@@ -132,9 +132,10 @@ tools/scripts/test-macos-app.sh                  # 32 app checks + mount/unmount
 
 ### macOS app
 
-A native AppKit window lists external volumes with filesystem, size and mount state. Select a
-volume to **Mount**, **Unmount** or **Eject**; the footer reports whether the Rust backend was found
-(bundled in `Contents/Resources` or on `PATH`). No Xcode or Swift toolchain is required — the app is
+A native AppKit window with a unified toolbar lists external volumes with filesystem, size, mount
+path and a tinted state badge. Select a volume to **Mount**, **Unmount** or **Eject**; the header
+reports whether the Rust backend was found (bundled in `Contents/Resources` or on `PATH`) and the
+footer shows the running version. No Xcode or Swift toolchain is required — the app is
 Objective‑C built with the Command Line Tools, and the Rust CLI is embedded as a universal binary.
 
 Headless modes: `UniMount --list`, `--mount <diskNsM>`, `--unmount <diskNsM>`, `--eject <diskNsM>`,

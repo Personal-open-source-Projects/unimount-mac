@@ -28,7 +28,7 @@ tools/scripts/build-macos-app.sh x86_64
 Outputs:
 
 - `dist/UniMount.app` — app bundle with `unimount` in `Contents/Resources`
-- `dist/UniMount-0.2.0-<arch>.dmg` — DMG with an `/Applications` symlink
+- `dist/UniMount-0.3.0-<arch>.dmg` — DMG with an `/Applications` symlink
 
 A missing Rust target is skipped with a warning, so a `universal` build can end up with a single
 slice. `dist/` is scratch output and is gitignored.

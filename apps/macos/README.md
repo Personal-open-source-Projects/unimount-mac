@@ -47,6 +47,13 @@ External-volume list with live refresh (2 s), mount state, filesystem and size. 
 be mounted, unmounted or ejected through DiskArbitration; the footer shows the backend status and
 volume count. Destructive formatting still belongs to the backend CLI/FSKit phase.
 
+The window is native AppKit with a unified toolbar (refresh), a large in-content title, and a single
+inset-style list: each row carries the drive symbol, name, a `filesystem · size · mount path` detail
+line and a tinted status badge (`Read/write`, `Read-only`, `Not mounted`). An empty state replaces
+the list when nothing is connected, colours follow the system light/dark appearance, and the footer
+shows the booted version (`CFBundleShortVersionString`, falling back to `0.3.0`) plus build number.
+Destructive formatting still belongs to the backend CLI/FSKit phase.
+
 - Filtering is a pure function over the DiskArbitration description: internal disks, network
   volumes and whole disks are excluded; the BSD name always comes from `/dev`, never from user text.
 - Backend discovery checks `Contents/Resources/unimount` first, then `PATH`; the result is visible
@@ -85,7 +92,7 @@ tools/scripts/test-macos-app.sh           # unit + end-to-end (attaches a FAT im
 tools/scripts/build-macos-app.sh arm64    # or x86_64 / universal
 ```
 
-Artifacts land in `dist/` (`UniMount.app`, `UniMount-0.2.0-<arch>.dmg`). Builds are ad-hoc signed;
+Artifacts land in `dist/` (`UniMount.app`, `UniMount-0.3.0-<arch>.dmg`). Builds are ad-hoc signed;
 release signing/notarisation is still the `docs/operations.md` path. The app is built with `clang`
 and packages the Rust backend with `lipo`, so no Xcode project is needed yet.
 
