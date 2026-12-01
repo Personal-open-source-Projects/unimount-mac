@@ -27,7 +27,7 @@ than appearing in Finder.
 ## Working today
 
 ```bash
-cargo test --workspace                     # 18 tests, no root, no real disk
+cargo test --workspace                     # 52 tests, no root, no real disk
 cargo clippy --workspace --all-targets -- -D warnings
 
 cargo run -p unimount-cli -- probe  disk.img     # identify FAT32
@@ -43,6 +43,85 @@ format with verification, bounded/bounds-checked parsing, path-traversal rejecti
 mount default, format guard requiring `--force` on an existing filesystem. Validated against
 `newfs_msdos`/`hdiutil` images and a macOS `fsck_msdos`-clean volume.
 
+## Requirements
+
+| Requirement | Needed for | Notes |
+| --- | --- | --- |
+| macOS 12.0 or later | running the app | Apple Silicon and Intel |
+| Rust 1.83+ (stable, via `rustup`) | backend, CLI and tests | `rustup target add aarch64-apple-darwin x86_64-apple-darwin` for universal builds |
+| Xcode Command Line Tools | app bundle and DMG | `xcode-select --install`; provides `clang`, `codesign`, `lipo`, `hdiutil`. No Xcode project or Swift toolchain is used. |
+
+No root access, developer certificate or notarisation account is needed to build or run locally.
+
+## Installation
+
+### From a DMG
+
+1. Build the DMG (or download a release asset): `dist/UniMount-0.2.0-universal.dmg`.
+2. Open the DMG and drag **UniMount** into **Applications**.
+3. On first launch, right-click the app and choose **Open** — the DMGs are ad-hoc signed, not
+   notarised. Alternatively clear the quarantine flag:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/UniMount.app
+   ```
+
+Mount, unmount and eject go through DiskArbitration, so no privileged helper or admin password is
+required. Formatting still runs through the bundled `unimount` CLI
+(`/Applications/UniMount.app/Contents/Resources/unimount`).
+
+### From source
+
+```bash
+cargo build --release -p unimount-cli          # backend CLI
+tools/scripts/build-macos-app.sh universal     # dist/UniMount.app + DMG
+open dist/UniMount.app
+```
+
+Copy `dist/UniMount.app` to `/Applications` if you want it to survive cleaning the build output. The
+app looks for the backend at `Contents/Resources/unimount` first, then on `PATH`, and shows which one
+it found in the window footer.
+
+## Building the DMG
+
+```bash
+tools/scripts/build-macos-app.sh            # universal (default)
+tools/scripts/build-macos-app.sh arm64      # Apple Silicon only
+tools/scripts/build-macos-app.sh x86_64     # Intel only
+```
+
+Artifacts:
+
+| Path | Contents |
+| --- | --- |
+| `dist/UniMount.app` | App bundle with the `unimount` backend in `Contents/Resources` |
+| `dist/UniMount-0.2.0-<arch>.dmg` | Compressed HFS+ DMG with the app and an `/Applications` symlink |
+
+The script clang-compiles the Objective‑C sources (deployment target macOS 12.0), builds the release
+CLI for each installed Rust target and `lipo`s the slices into the bundle, ad-hoc signs the app, then
+verifies the bundle and creates the DMG with `hdiutil`. If a Rust target is not installed it is
+skipped with a warning, so a `universal` DMG can still end up with a single slice — check with
+`lipo -archs dist/UniMount.app/Contents/MacOS/UniMount dist/UniMount.app/Contents/Resources/unimount`.
+
+`dist/` is scratch output: it is gitignored and carries a `.metadata_never_index` marker so local
+builds stay out of Spotlight. Release signing and notarisation are covered in
+[`docs/operations.md`](docs/operations.md).
+
+## Tests
+
+```bash
+cargo test --workspace                           # 52 Rust tests, no root, no real disk
+cargo clippy --workspace --all-targets -- -D warnings
+tools/scripts/test-macos-app.sh                  # 32 app checks + mount/unmount end-to-end
+```
+
+- The Rust suites use in-memory devices and generated images, so they need neither privileges nor
+  attached hardware. Run a single case with `cargo test -p <crate> <name>`.
+- `test-macos-app.sh` compiles the app and its checks with `clang`, then attaches a throwaway 64 MiB
+  FAT image with `hdiutil` and exercises detect → mount read/write → unmount → mount read-only. It
+  uses a temporary image and detaches it on exit.
+- The vendored `rust-fs-ext4` engine is excluded from the workspace (`Cargo.toml`); run its suite
+  from its own directory with `cd vendor/rust-fs-ext4 && cargo test`.
+
 ### macOS app
 
 A native AppKit window lists external volumes with filesystem, size and mount state. Select a
@@ -50,15 +129,8 @@ volume to **Mount**, **Unmount** or **Eject**; the footer reports whether the Ru
 (bundled in `Contents/Resources` or on `PATH`). No Xcode or Swift toolchain is required — the app is
 Objective‑C built with the Command Line Tools, and the Rust CLI is embedded as a universal binary.
 
-```bash
-tools/scripts/test-macos-app.sh          # 19 unit checks + real mount/unmount E2E
-tools/scripts/build-macos-app.sh arm64   # dist/UniMount-0.2.0-arm64.dmg
-tools/scripts/build-macos-app.sh x86_64
-tools/scripts/build-macos-app.sh universal
-```
-
-All DMGs are ad-hoc signed (not notarised); right-click → Open on first launch. Headless modes:
-`UniMount --list`, `--mount <diskNsM>`, `--unmount <diskNsM>`, `--eject <diskNsM>`.
+Headless modes: `UniMount --list`, `--mount <diskNsM>`, `--unmount <diskNsM>`, `--eject <diskNsM>`,
+plus `--read-only` with `--mount`.
 
 Not implemented yet: NTFS mount/format (probe only), FAT mkdir/rename/truncate, ext/exFAT/Btrfs
 (boot parsing only in docs), and the FSKit extension that exposes backend-owned mounts in Finder.

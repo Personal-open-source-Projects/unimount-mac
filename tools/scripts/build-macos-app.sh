@@ -7,6 +7,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
+# dist/ is scratch output, not an install location: keep builds out of the Spotlight index.
+mkdir -p dist
+touch dist/.metadata_never_index
+
 ARCH="${1:-universal}"
 case "$ARCH" in
   arm64|x86_64|universal) ;;
