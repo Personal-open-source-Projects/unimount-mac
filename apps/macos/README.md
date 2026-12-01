@@ -14,6 +14,9 @@ Xcode dependency). It embeds the Rust backend and is packaged for arm64, x86_64 
 The app **never** opens `/dev/*`; it asks DiskArbitration to mount/unmount/eject, so no privileged
 helper is needed for those actions. Formatting still goes through the Rust CLI.
 
+The extension, helper and menu-bar targets are currently empty directories: their `Sources/` and
+`Resources/` trees below are the planned layout, not existing files.
+
 ## Implemented app layout
 
 ```text
@@ -25,7 +28,7 @@ apps/macos/
 │   │   ├── UMBackendLocator.{h,m}    # bundled/PATH backend discovery (injectable)
 │   │   ├── UMAppDelegate.{h,m}       # window, table, actions
 │   │   └── main.m                    # app entry + --list/--mount/--unmount/--eject
-│   └── Tests/UMTests.m               # 19 assertion-based checks, no XCTest
+│   └── Tests/UMTests.m               # 32 assertion-based checks, no XCTest
 ├── UniMountFSKitExtension/
 │   ├── Sources/                      # UniMountFileSystem, Volume, Operations/, Resource
 │   └── Resources/                    # Info.plist, FSKit module attributes
@@ -90,9 +93,9 @@ and packages the Rust backend with `lipo`, so no Xcode project is needed yet.
 
 | Area | Test | Status |
 | --- | --- | --- |
-| Volume model | external filter, kind mapping, mount state, backend locator (fake PATH) | **19 checks pass** |
+| Volume model | external filter, kind mapping, mount state, backend locator (fake PATH) | **32 checks pass** |
 | E2E | attach FAT image → detect → mount → unmount → remount | **passes** |
-| Packaging | `lipo -archs` on app and embedded backend for all three DMGs | **passes** |
+| Packaging | `build-macos-app.sh` ad-hoc signs and verifies the bundle; DMGs are created for whichever Rust targets are installed | **passes** |
 | Planned | helper denied → repair banner; FSKit missing → compatibility mode; accessibility identifiers | not implemented |
 | Planned | callback translation with a fake client; FSKit mount on 15.6+; `device.detached` teardown | not implemented |
 | Planned | helper peer matrix, IPC fuzz, cancel-before-write, kill mid-write recovery | not implemented |

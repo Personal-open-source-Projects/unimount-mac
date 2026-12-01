@@ -7,21 +7,23 @@ not support natively — Windows NTFS, Linux ext2/3/4 and Btrfs, plus FAT32/exFA
 | --- | --- |
 | Formats | NTFS (rw), ext4/ext3/ext2 (rw), FAT32, exFAT; Btrfs read-only |
 | Host | macOS only — one universal2 build for Apple Silicon **and** Intel |
-| Volume provider | FSKit on macOS 15.6+; kext-free FUSE fallback for older Intel Macs |
+| Volume provider | NFS loopback today; FSKit extension on macOS 15.6+ planned (kext-free) |
 | Core | Pure Rust workspace (`crates/`), no `unsafe` outside the block-device boundary |
-| UI | SwiftUI app + FSKit extension + privileged helper (all universal2) |
+| UI | AppKit app + FSKit extension + privileged helper (all universal2) |
 
-Current state: the Rust backend is implemented and tested. The macOS FSKit app/extension and
-privileged helper are not built yet, so volumes are read/written through the backend CLI rather
-than appearing in Finder.
+Current state: the Rust core mounts and edits FAT12/16/32, NTFS and ext2/3/4 volumes, and formats
+FAT32, through the `unimount` CLI. `unimount serve` publishes a mounted volume in Finder over an NFS
+loopback, so drives are usable without the FSKit extension. The native app lists external volumes
+and mounts, unmounts and ejects them through DiskArbitration. The FSKit extension and privileged
+helper are not built yet.
 
 ## Status
 
 | Phase | Scope | Code |
 | --- | --- | --- |
 | 0 | Architecture, contracts, ADRs, repo layout | done |
-| 1 | Rust core, block layer, FAT32 probe/mount/format, NTFS probe | **done** (Finder integration next) |
-| 2 | macOS app: drive detection, mount/unmount/eject; FAT32 read-write; NTFS read-write engine; helper + FSKit extension | in progress |
+| 1 | Rust core, block layer, FAT/NTFS/ext drivers, FAT32 format, CLI | **done** |
+| 2 | macOS app: drive detection, mount/unmount/eject; FAT32 read-write; NTFS read-write engine; helper + FSKit extension | in progress (app and drivers done; helper + FSKit next) |
 | 3 | Btrfs (ro), Intel/universal2 validation, release hardening | not started |
 
 ## Working today
@@ -30,18 +32,24 @@ than appearing in Finder.
 cargo test --workspace                     # 52 tests, no root, no real disk
 cargo clippy --workspace --all-targets -- -D warnings
 
-cargo run -p unimount-cli -- probe  disk.img     # identify FAT32
+cargo run -p unimount-cli -- probe  disk.img     # identify FAT, NTFS or ext
+cargo run -p unimount-cli -- info   disk.img     # filesystem, label, size, root listing
 cargo run -p unimount-cli -- ls     disk.img
 cargo run -p unimount-cli -- cat    disk.img NOTES.TXT
 cargo run -p unimount-cli -- put    disk.img local.txt NOTES.TXT   # read-write
 cargo run -p unimount-cli -- rm     disk.img NOTES.TXT
 cargo run -p unimount-cli -- format disk.img --fs fat --label BACKUP --yes --force
+cargo run -p unimount-cli -- serve  disk.img --mountpoint /tmp/volume  # appears in Finder
 ```
 
-Implemented: FAT12/16/32 mount (read-only or read-write), LFN create/read/write/delete, FAT32
-format with verification, bounded/bounds-checked parsing, path-traversal rejection, read-only
-mount default, format guard requiring `--force` on an existing filesystem. Validated against
-`newfs_msdos`/`hdiutil` images and a macOS `fsck_msdos`-clean volume.
+Implemented: FAT12/16/32 mount (read-only or read-write) with LFN create/read/write/delete and
+FAT32 format with verification; NTFS read-write through `rust-fs-ntfs` (MFT, indexes, `$Bitmap`
+allocation, journal replay) which refuses read-write on a dirty volume; ext2/3/4 read-write through
+the vendored `rust-fs-ext4` engine. All of it sits behind bounded, bounds-checked parsing,
+path-traversal rejection, a read-only mount default and a format guard requiring `--force` on an
+existing filesystem. `unimount serve` exposes a mounted volume to Finder through an NFS loopback
+(needs root without `--mountpoint`). Validated against `newfs_msdos`/`hdiutil` images and a macOS
+`fsck_msdos`-clean volume.
 
 ## Requirements
 
@@ -132,8 +140,9 @@ Objective‑C built with the Command Line Tools, and the Rust CLI is embedded as
 Headless modes: `UniMount --list`, `--mount <diskNsM>`, `--unmount <diskNsM>`, `--eject <diskNsM>`,
 plus `--read-only` with `--mount`.
 
-Not implemented yet: NTFS mount/format (probe only), FAT mkdir/rename/truncate, ext/exFAT/Btrfs
-(boot parsing only in docs), and the FSKit extension that exposes backend-owned mounts in Finder.
+Not implemented yet: NTFS and ext formatting, FAT mkdir/rename/truncate, exFAT and Btrfs (the
+crates are placeholders), partition-table parsing, and the FSKit extension plus privileged helper
+that would make backend-owned mounts native Finder volumes.
 
 See [`docs/roadmap.md`](docs/roadmap.md) for the phase gates.
 
@@ -149,12 +158,13 @@ apps/macos/      AppKit app, FSKit extension, privileged helper, menu-bar agent
 crates/          Rust workspace: core domain, filesystem drivers, platform adapters
 platform/        macOS packaging inputs: entitlements, launchd plists, notarisation, Info.plist
 proto/           Interface definition sources (UniFFI UDL, XPC protocol)
-tests/           Cross-crate suites: integration, e2e, compatibility, fuzz, soak, perf
-tools/           Developer scripts, disk-image fixtures, CI helpers
-packaging/       Release recipes (DMG/PKG)
-config/          Default configuration and JSON schemas
-third_party/     Vendored sources, patches, and license inventory
-.github/         CI/CD workflow definitions
+vendor/          Vendored rust-fs-ext4 engine
+tests/           Cross-crate suite placeholders: integration, e2e, compatibility, fuzz, soak, perf
+tools/           App build/test scripts (disk-image fixtures and CI helpers are planned)
+packaging/       Info.plist and planned DMG/PKG recipes
+config/          Planned configuration and JSON schemas
+third_party/     Licence, patch and vendor inventories (planned)
+.github/         Developer README; CI workflows are planned, none are checked in yet
 ```
 
 ## Documentation
@@ -171,7 +181,8 @@ third_party/     Vendored sources, patches, and license inventory
 1. **No `unsafe` outside `unimount-block`.** Raw sector I/O is the only place that needs it.
 2. **Tests precede code.** Every module lands with a failing test in the same commit (see TDD workflow).
 3. **Data integrity beats features.** No write path ships without a crash-consistency test.
-4. **Least privilege.** The UI never touches `/dev/*`; only the signed helper does.
+4. **Least privilege.** The app never touches `/dev/*`; mounting goes through DiskArbitration and
+   raw-device writes stay in the backend, behind a future signed helper.
 5. **Every filesystem driver is optional.** A driver that fails to load must degrade to read-only,
    never to a mount that silently corrupts data.
 

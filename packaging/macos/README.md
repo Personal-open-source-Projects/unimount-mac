@@ -1,47 +1,39 @@
 # macOS Packaging
 
-DMG creation begins as soon as there is a buildable app (Phase 1), not at Phase 3. Every DMG is
-produced **from an existing Release build**: the packaging step never rebuilds binaries, so what
-ships is exactly what was signed, arch-checked, and tested.
-
-## DMG from a build
+`Info.plist` is the one packaging input used today; the app build copies it into the bundle. The
+DMG path that works now is `tools/scripts/build-macos-app.sh`:
 
 ```bash
-./tools/scripts/check-universal.sh build/Release/UniMount.app   # gate
-./tools/scripts/make-dmg.sh build/Release/UniMount.app 0.2.0     # → artifacts/UniMount-0.2.0.dmg
+tools/scripts/build-macos-app.sh            # universal2 (default)
+tools/scripts/build-macos-app.sh arm64
+tools/scripts/build-macos-app.sh x86_64
 ```
 
-Rules:
+It compiles the app with `clang`, builds the release `unimount` backend for each installed Rust
+target, `lipo`s the slices, ad-hoc signs the bundle, verifies it with `codesign --verify`, then
+creates `dist/UniMount-0.2.0-<arch>.dmg` with an `/Applications` symlink.
 
-- Input is the signed `.app` bundle; `make-dmg.sh` fails if any Mach-O inside is missing an arch
-  slice or an expected signature.
-- Name: `UniMount-<version>.dmg`; `CFBundleShortVersionString` and `CFBundleVersion` come from the
-  build, never from the script's arguments.
-- Developer-ID-signed DMG, notarised and stapled before it is published; `.dmg` files are
-  gitignored and attached to releases only.
-- Unsigned/adhoc DMGs are allowed on CI for internal testing, clearly labelled `-dev` and never
-  published.
+DMGs from this script are **ad-hoc signed and not notarised**. On first launch, right-click the app
+and choose **Open**, or clear the quarantine flag:
 
-## Phase 3 deliverables:
-
-```
-packaging/macos/
-├── dmg/            background, volume icon, layout config, license text
-├── pkg/            productbuild distribution.xml for managed installs
-├── scripts/        preinstall/postinstall (register helper, check OS version)
-└── uninstall/      removal of helper registration and extension
+```bash
+xattr -dr com.apple.quarantine /Applications/UniMount.app
 ```
 
-## Flow
+## Not implemented yet
 
-1. Verify `lipo -archs` on app, extension, helper, menu bar.
-2. Sign inner binaries, then the app, then the DMG/PKG (no rebuild at any point).
-3. Notarise, staple, validate with `spctl`.
-4. Install on the three-machine matrix (15.6 arm64, 15.6 Intel, 13 Intel) and exercise
-   mount → write → eject → format.
+- Developer ID signing, notarisation, stapling and `spctl` validation.
+- A no-rebuild packaging step that consumes a finished `.app` (`make-dmg.sh` does not exist).
+- PKG installers, uninstall scripts and launchd/extension registration.
+- SBOM generation and published checksums.
+- Version read from `CFBundleShortVersionString`; the current script hard-codes `0.2.0`.
 
-## Installer behaviour
+These are planned, along with `macos/dmg/` (layout, background, licence text), `macos/pkg/`
+(`distribution.xml`), `macos/scripts/` (pre/postinstall) and `macos/uninstall/`. The intended
+release flow and the three-machine install matrix are in `docs/operations.md`.
 
-- Refuse on macOS < 12 with an explanatory message (Tier 3).
+## Installer behaviour (planned)
+
+- Refuse on macOS < 12 with an explanatory message.
 - On macOS 12–15.5, offer the FUSE-T fallback setup instead of the FSKit extension.
 - Uninstall removes the launchd daemon and the system extension, and never deletes user data.
